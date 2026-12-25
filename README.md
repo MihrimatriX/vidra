@@ -190,3 +190,7 @@ yalnızca şu durumlarda olur ve indirme ekranında yazar: ses MP3/FLAC/WAV'a d�
 - **Liste kartlarındaki sayılar** için her liste ayrıca okunur (YouTube liste ızgarasında video sayısını vermez); çok listeli
   kanallarda bu birkaç dakika sürebilir. Okunan liste açılırken ya da indirilirken yeniden okunmaz.
 - Yalnızca indirme hakkına sahip olduğun içerikleri indir; YouTube Kullanım Şartları geçerlidir.
+
+## Lisans
+
+[MIT](LICENSE). İlk açılışta indirilen yt-dlp, ffmpeg ve Deno kendi lisanslarıyla dağıtılır.
