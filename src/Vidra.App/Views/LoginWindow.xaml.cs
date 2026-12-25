@@ -96,7 +96,7 @@ public partial class LoginWindow : Window
             return;
         }
 
-        if (!uri.Host.EndsWith("youtube.com", StringComparison.OrdinalIgnoreCase)) return;
+        if (!IsHost(uri, "youtube.com")) return;
 
         var cookies = (await Web.CoreWebView2.CookieManager.GetCookiesAsync("https://www.youtube.com")).Select(Convert).ToList();
         if (_finishing || !IsLoaded) return;
@@ -124,10 +124,14 @@ public partial class LoginWindow : Window
         Finish(new LoginResult(LoginOutcome.Success, all));
     }
 
+    /// <summary>Alan adının kendisi ya da alt alan adı; "sahte-youtube.com" eşleşmez.</summary>
+    private static bool IsHost(Uri uri, string domain) =>
+        uri.Host.Equals(domain, StringComparison.OrdinalIgnoreCase) || uri.Host.EndsWith("." + domain, StringComparison.OrdinalIgnoreCase);
+
     private async Task<bool> LooksRejectedAsync(Uri uri)
     {
         if (uri.AbsolutePath.Contains("/signin/rejected", StringComparison.OrdinalIgnoreCase)) return true;
-        if (!uri.Host.EndsWith("accounts.google.com", StringComparison.OrdinalIgnoreCase)) return false;
+        if (!IsHost(uri, "accounts.google.com")) return false;
         try
         {
             var text = await Web.CoreWebView2.ExecuteScriptAsync("document.body ? document.body.innerText.slice(0, 4000) : ''");

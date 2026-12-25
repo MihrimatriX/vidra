@@ -1,5 +1,6 @@
 using System.IO.Compression;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using Vidra.Core.Models;
 using Vidra.Core.Process;
 using Vidra.Core.Storage;
@@ -91,7 +92,11 @@ public sealed class ToolManager(AppPaths paths, IProcessRunner runner, HttpClien
 
     // ---- PO token sağlayıcısı (bgutil-ytdlp-pot-provider, betik modu, Deno ile)
     // Sürüm sabit: eklenti ile betik aynı sürümden olmalı; 2.0.0 öncesi uzaktan kod çalıştırma açığı taşır.
+    // Etiket sonradan başka bir commit'e taşınabilir; bu yüzden betik commit'iyle, eklenti sha256'sıyla sabitlenir.
+    // Sürüm yükseltirken üçü birlikte değişir.
     public const string PotVersion = "2.0.2";
+    private const string PotCommit = "26475e9d3665b972c4aeb83b4dbaafcf64b88438";
+    private const string PotZipSha256 = "a26b980bf6d8e8400d8f21445daa4d8381bf6183d20f0be309391f86b31e27ef";
     private const string PotRepo = "Brainicism/bgutil-ytdlp-pot-provider";
     private const string PotZip = "bgutil-ytdlp-pot-provider.zip";
 
@@ -115,12 +120,12 @@ public sealed class ToolManager(AppPaths paths, IProcessRunner runner, HttpClien
     {
         if (!File.Exists(DenoPath)) await InstallDenoAsync(progress, ct).ConfigureAwait(false);
         Directory.CreateDirectory(PluginDir);
-        await DownloadAsync(ToolId.PoToken, $"{Gh}/{PotRepo}/releases/download/{PotVersion}/{PotZip}", Path.Combine(PluginDir, PotZip), progress, ct).ConfigureAwait(false);
+        await DownloadAsync(ToolId.PoToken, $"{Gh}/{PotRepo}/releases/download/{PotVersion}/{PotZip}", Path.Combine(PluginDir, PotZip), progress, ct, sha256: PotZipSha256).ConfigureAwait(false);
 
         var src = Path.Combine(Path.GetTempPath(), $"vidra-pot-{Guid.NewGuid():N}.zip");
         try
         {
-            await DownloadAsync(ToolId.PoToken, $"{Gh}/{PotRepo}/archive/refs/tags/{PotVersion}.zip", src, progress, ct).ConfigureAwait(false);
+            await DownloadAsync(ToolId.PoToken, $"{Gh}/{PotRepo}/archive/{PotCommit}.zip", src, progress, ct).ConfigureAwait(false);
             progress?.Report(new(ToolId.PoToken, "PO token betiği açılıyor…", null));
             if (Directory.Exists(PotHome)) Directory.Delete(PotHome, recursive: true);
             ExtractSubtree(src, "server/", PotServerDir);
@@ -279,16 +284,16 @@ public sealed class ToolManager(AppPaths paths, IProcessRunner runner, HttpClien
     private async Task InstallOnedirAsync(UpdateChannel channel, string? tag, IProgress<SetupProgress>? progress, CancellationToken ct)
     {
         var asset = WinOnedirAsset(Arm);
-        var url = tag is null
-            ? $"{Gh}/{YtDlpRepo(channel)}/releases/latest/download/{asset}"
-            : $"{Gh}/{YtDlpRepo(channel)}/releases/download/{tag}/{asset}";
+        var release = tag is null
+            ? $"{Gh}/{YtDlpRepo(channel)}/releases/latest/download"
+            : $"{Gh}/{YtDlpRepo(channel)}/releases/download/{tag}";
         Directory.CreateDirectory(YtDlpDirRoot);
         var zip = Path.Combine(Path.GetTempPath(), $"vidra-ytdlp-{Guid.NewGuid():N}.zip");
         var name = $"v{DateTime.UtcNow:yyyyMMddHHmmss}";
         var target = Path.Combine(YtDlpDirRoot, name);
         try
         {
-            await DownloadAsync(ToolId.YtDlp, url, zip, progress, ct).ConfigureAwait(false);
+            await DownloadVerifiedAsync(ToolId.YtDlp, $"{release}/{asset}", $"{release}/{YtDlpSums}", zip, progress, ct).ConfigureAwait(false);
             progress?.Report(new(ToolId.YtDlp, "yt-dlp açılıyor…", null));
             ZipFile.ExtractToDirectory(zip, target, overwriteFiles: true);
             if (!File.Exists(Path.Combine(target, "yt-dlp.exe"))) throw new FileNotFoundException("Pakette yt-dlp.exe bulunamadı");
@@ -348,7 +353,8 @@ public sealed class ToolManager(AppPaths paths, IProcessRunner runner, HttpClien
         var asset = Win ? "yt-dlp.exe"
             : RuntimeInformation.IsOSPlatform(OSPlatform.OSX) ? "yt-dlp_macos"
             : Arm ? "yt-dlp_linux_aarch64" : "yt-dlp_linux";
-        await DownloadAsync(ToolId.YtDlp, $"{Gh}/yt-dlp/yt-dlp/releases/latest/download/{asset}", YtDlpPath, progress, ct).ConfigureAwait(false);
+        const string release = $"{Gh}/yt-dlp/yt-dlp/releases/latest/download";
+        await DownloadVerifiedAsync(ToolId.YtDlp, $"{release}/{asset}", $"{release}/{YtDlpSums}", YtDlpPath, progress, ct).ConfigureAwait(false);
         MakeExecutable(YtDlpPath);
     }
 
@@ -359,7 +365,8 @@ public sealed class ToolManager(AppPaths paths, IProcessRunner runner, HttpClien
         var zip = Path.Combine(Path.GetTempPath(), $"vidra-deno-{Guid.NewGuid():N}.zip");
         try
         {
-            await DownloadAsync(ToolId.Deno, $"{Gh}/denoland/deno/releases/latest/download/deno-{triple}.zip", zip, progress, ct).ConfigureAwait(false);
+            var url = $"{Gh}/denoland/deno/releases/latest/download/deno-{triple}.zip";
+            await DownloadVerifiedAsync(ToolId.Deno, url, url + ".sha256sum", zip, progress, ct).ConfigureAwait(false);
             progress?.Report(new(ToolId.Deno, "Deno açılıyor…", null));
             ExtractEntry(zip, Exe("deno"), DenoPath);
             MakeExecutable(DenoPath);
@@ -380,7 +387,8 @@ public sealed class ToolManager(AppPaths paths, IProcessRunner runner, HttpClien
         {
             // yt-dlp ekibinin yamalı ffmpeg derlemeleri — yt-dlp ile en uyumlu olanlar
             var asset = Arm ? "ffmpeg-master-latest-winarm64-gpl.zip" : "ffmpeg-master-latest-win64-gpl.zip";
-            await DownloadAsync(ToolId.Ffmpeg, $"{Gh}/yt-dlp/FFmpeg-Builds/releases/download/latest/{asset}", zip, progress, ct).ConfigureAwait(false);
+            const string release = $"{Gh}/yt-dlp/FFmpeg-Builds/releases/download/latest";
+            await DownloadVerifiedAsync(ToolId.Ffmpeg, $"{release}/{asset}", $"{release}/checksums.sha256", zip, progress, ct).ConfigureAwait(false);
             progress?.Report(new(ToolId.Ffmpeg, "ffmpeg açılıyor…", null));
             ExtractEntry(zip, "ffmpeg.exe", FfmpegPath);
             ExtractEntry(zip, "ffprobe.exe", FfprobePath);
@@ -388,8 +396,67 @@ public sealed class ToolManager(AppPaths paths, IProcessRunner runner, HttpClien
         finally { TryDelete(zip); }
     }
 
-    private async Task DownloadAsync(ToolId id, string url, string dest, IProgress<SetupProgress>? progress, CancellationToken ct)
+    /// <summary>yt-dlp'nin her sürüme (kararlı ve nightly) koyduğu özet listesi.</summary>
+    private const string YtDlpSums = "SHA2-256SUMS";
+
+    /// <summary>
+    /// Bileşeni indirir ve yayıncının aynı sürümdeki sha256 listesiyle karşılaştırır; tutmayan dosya kurulmaz.
+    /// "latest" sürümü iki istek arasında yenilenebildiği için (ffmpeg her gün) uyuşmazlıkta liste ve dosya bir kez daha alınır.
+    /// </summary>
+    private async Task DownloadVerifiedAsync(ToolId id, string url, string sumsUrl, string dest, IProgress<SetupProgress>? progress, CancellationToken ct)
     {
+        var file = url[(url.LastIndexOf('/') + 1)..];
+        var expected = await ExpectedSha256Async(sumsUrl, file, ct).ConfigureAwait(false);
+        try { await DownloadAsync(id, url, dest, progress, ct, expected).ConfigureAwait(false); }
+        catch (InvalidDataException)
+        {
+            expected = await ExpectedSha256Async(sumsUrl, file, ct).ConfigureAwait(false);
+            await DownloadAsync(id, url, dest, progress, ct, expected).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Yayıncı listeyi kaldırır ya da biçimini değiştirirse null: kurulum durmasın, yalnızca günlüğe yazılır.
+    /// Ağ ve sunucu hataları ise yukarı çıkar; doğrulama sessizce atlanmaz.
+    /// </summary>
+    private async Task<string?> ExpectedSha256Async(string sumsUrl, string file, CancellationToken ct)
+    {
+        using var res = await http.GetAsync(sumsUrl, ct).ConfigureAwait(false);
+        string? hash = null;
+        if (res.StatusCode != System.Net.HttpStatusCode.NotFound)
+        {
+            res.EnsureSuccessStatusCode();
+            hash = FindSha256(await res.Content.ReadAsStringAsync(ct).ConfigureAwait(false), file);
+        }
+        if (hash is null) AppLog.Write($"{file} doğrulanamadı: yayıncının sha256 listesi yok ya da dosyayı içermiyor", sumsUrl);
+        return hash;
+    }
+
+    /// <summary>
+    /// Özet listesinden dosyanın sha256'sı (küçük harf). "özet  dosya" satırları (yt-dlp, ffmpeg, Deno'nun Linux/macOS dosyaları)
+    /// ya da Deno'nun Windows'ta yayımladığı, tek dosyalık PowerShell Get-FileHash çıktısı ("Hash : …").
+    /// </summary>
+    internal static string? FindSha256(string sums, string file)
+    {
+        string? single = null;
+        foreach (var raw in sums.Split('\n'))
+        {
+            var line = raw.Trim();
+            if (line.StartsWith("Hash", StringComparison.OrdinalIgnoreCase) && line.IndexOf(':') is > 0 and var colon)
+            {
+                single = line[(colon + 1)..].Trim();
+                continue;
+            }
+            var parts = line.Split(' ', 2, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            if (parts.Length == 2 && parts[1].TrimStart('*') == file) return AppUpdate.ParseDigest("sha256:" + parts[0]);
+        }
+        return single is null ? null : AppUpdate.ParseDigest("sha256:" + single);
+    }
+
+    /// <param name="sha256">Verilirse dosya yerine konmadan önce karşılaştırılır; tutmazsa silinir ve InvalidDataException fırlar.</param>
+    private async Task DownloadAsync(ToolId id, string url, string dest, IProgress<SetupProgress>? progress, CancellationToken ct, string? sha256 = null)
+    {
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         var name = id switch { ToolId.YtDlp => "yt-dlp", ToolId.Deno => "Deno", ToolId.PoToken => "PO token sağlayıcısı", _ => "ffmpeg" };
         progress?.Report(new(id, $"{name} indiriliyor…", 0));
         using var res = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
@@ -406,6 +473,7 @@ public sealed class ToolManager(AppPaths paths, IProcessRunner runner, HttpClien
             while ((n = await src.ReadAsync(buf, ct).ConfigureAwait(false)) > 0)
             {
                 await dst.WriteAsync(buf.AsMemory(0, n), ct).ConfigureAwait(false);
+                hash.AppendData(buf, 0, n);
                 read += n;
                 if (read - lastReport > 512 * 1024)
                 {
@@ -413,6 +481,11 @@ public sealed class ToolManager(AppPaths paths, IProcessRunner runner, HttpClien
                     progress?.Report(new(id, $"{name} indiriliyor… {read / 1048576d:0.0} MB", total is > 0 ? (double)read / total : null));
                 }
             }
+        }
+        if (sha256 is not null && Convert.ToHexStringLower(hash.GetHashAndReset()) != sha256)
+        {
+            TryDelete(tmp);
+            throw new InvalidDataException($"{name} doğrulanamadı: indirilen dosyanın sha256'sı yayıncınınkiyle uyuşmuyor");
         }
         File.Move(tmp, dest, overwrite: true);
         progress?.Report(new(id, $"{name} hazır", 1));

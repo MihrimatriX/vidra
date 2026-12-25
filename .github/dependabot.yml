@@ -1,0 +1,21 @@
+# NuGet paketleri ve GitHub Actions haftada bir denetlenir; güncellemeler tek PR'da toplanır ve CI'dan geçer.
+# .NET'in kendisi (TargetFramework, workflow'lardaki dotnet-version) buraya dahil değildir: sürüm desteği bitmeden elle
+# yükselt. Exe .NET'i içinde taşıdığı için eski sürüm, kullanıcıya yamasız gider (.NET 10 desteği: 14 Kasım 2028).
+version: 2
+updates:
+  - package-ecosystem: nuget
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      nuget:
+        patterns: ['*']
+
+  # Action'lar commit sha'sıyla sabit; Dependabot sha'yı ve yanındaki sürüm yorumunu birlikte günceller.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ['*']

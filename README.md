@@ -49,23 +49,23 @@
 
 Tüm ekran görüntüleri (açık/koyu): [`docs/screenshots/`](docs/screenshots/)
 
-Windows 10 1809+ / 11 (x64). Kurulum yönetici izni istemez; yt-dlp, ffmpeg ve Deno ilk açılışta otomatik indirilir.
+Windows 10 1809+ / 11 (x64). Kurulum yönetici izni istemez; yt-dlp, ffmpeg ve Deno ilk açılışta otomatik indirilir ve yayıncının sha256 özetiyle doğrulanır.
 Uygulama imzalı olmadığı için SmartScreen uyarısında **Ek bilgi → Yine de çalıştır** demen gerekebilir.
 
 ---
 
 ## Geliştirme
 
-.NET 9 + WPF + CommunityToolkit.Mvvm. Tüm yt-dlp mantığı platformdan bağımsız `Vidra.Core` kütüphanesinde;
+.NET 10 (LTS) + WPF + CommunityToolkit.Mvvm. Tüm yt-dlp mantığı platformdan bağımsız `Vidra.Core` kütüphanesinde;
 arayüz `Vidra.App` (WPF) içinde. yt-dlp, ffmpeg/ffprobe ve Deno ilk açılışta uygulamanın kendisi tarafından
 `%LOCALAPPDATA%\Vidra\bin` altına indirilir — kullanıcı hiçbir şey kurmaz, yönetici izni gerekmez.
 
 ```powershell
 dotnet run --project src/Vidra.App            # geliştirme
-dotnet test                                    # 186 birim testi (Core)
+dotnet test                                    # 317 birim testi (Core)
 dotnet publish src/Vidra.App -c Release -r win-x64 -o publish   # tek, bağımsız Vidra.exe (~175 MB)
 
-# Küçük sürüm (.NET 9 Desktop Runtime kurulu makineler için, ~3 MB):
+# Küçük sürüm (.NET 10 Desktop Runtime kurulu makineler için, ~3 MB):
 dotnet publish src/Vidra.App -c Release -r win-x64 -p:SelfContained=false -p:PublishReadyToRun=false -o publish-fd
 
 # Sürüm dosyaları → dist/Vidra-Setup.exe + dist/Vidra-Portable.exe (Inno Setup 6 gerekir: winget install JRSoftware.InnoSetup)
@@ -84,7 +84,7 @@ hepsi geçerse sürüm commit'ini `main`'e push'lar ve `v<sürüm>` sürümünü
 Kurulum yönetici izni istemez (`%LOCALAPPDATA%\Programs\Vidra`), Başlat menüsüne ve isteğe bağlı masaüstüne kısayol
 ekler, Ayarlar › Uygulamalar'dan kaldırılabilir. Kaldırınca ayarlar ve geçmiş silinmez; yeni sürüm eskisinin üzerine kurulur.
 
-Geliştirme gereksinimleri: Windows 10 1809+ / 11, .NET 9 SDK, Microsoft Edge WebView2 Runtime (Windows 11'de hazır gelir).
+Geliştirme gereksinimleri: Windows 10 1809+ / 11, .NET 10 SDK, Microsoft Edge WebView2 Runtime (Windows 11'de hazır gelir).
 
 **Ekran görüntüleri:** Debug derlemesinde `Vidra.exe --screenshot-tour <klasör>` örnek verilerle (Blender açık filmleri) ekranları
 açık/koyu temada PNG'ye çizer (`Services/ScreenshotTour.cs`, yalnızca Debug). `.github/workflows/screenshots.yml` bunu
@@ -120,7 +120,7 @@ Ayrıca: sistem tepsisi + baloncuk bildirimleri (tepsi ipucunda canlı kuyruk du
 ## Mimari
 
 ```
-src/Vidra.Core/                      (net9.0 — Windows'a bağımlı değil, Linux'ta test edilir)
+src/Vidra.Core/                      (net10.0 — Windows'a bağımlı değil, Linux'ta test edilir)
   Models/        DownloadOptions (değişmez record), AppSettings, CookieSource (JSON polimorfik), DownloadJob (gözlemlenebilir), HistoryEntry
   YtDlp/         YtDlpArgs (saf: ayar → argüman listesi), ExtraArgs (ek argüman doğrulama), OutputParser, ProbeParser (-J → model), YtDlpService, YouTubeUrl, Templates
   Process/       IProcessRunner + ProcessRunner (ArgumentList, UTF-8, süreç ağacını öldürme)
@@ -134,7 +134,7 @@ src/Vidra.Core/                      (net9.0 — Windows'a bağımlı değil, Li
   AppUpdate.cs   GitHub releases/latest → yeni sürüm var mı
   Tools/         ToolManager (bileşenleri indir/güncelle/sürüm oku)
   Storage/       AppPaths, JsonStore (atomik yazma), SettingsStore (debounce), ArchiveStore
-src/Vidra.App/                       (net9.0-windows — WPF)
+src/Vidra.App/                       (net10.0-windows — WPF)
   Themes/        Light/Dark paletleri (DynamicResource), Styles (tüm kontrol şablonları), Icons (çizgi ikon geometrileri)
   Views/         DownloadView, SearchView, PlaylistView, QueueView, StatsView, AccountView, SettingsView, LoginWindow (WebView2)
   ViewModels/    her ekran için bir VM (CommunityToolkit.Mvvm kaynak üreticileri)
