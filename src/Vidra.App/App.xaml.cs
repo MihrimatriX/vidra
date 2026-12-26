@@ -15,6 +15,13 @@ namespace Vidra.App;
 public partial class App : Application
 {
     private const string InstanceName = "Vidra.SingleInstance.v1";
+
+    /// <summary>
+    /// Kilit Windows oturumuna özeldir ama boru adları makine genelindedir: oturum numarası olmadan aynı anda açık iki
+    /// kullanıcının Vidra'sı aynı ada düşer. CurrentUserOnly, boruyu başka bir kullanıcının açmasını ya da dinlemesini engeller.
+    /// </summary>
+    private static readonly string PipeName = $"{InstanceName}.{System.Diagnostics.Process.GetCurrentProcess().SessionId}";
+
     private Mutex? _mutex;
     private bool _ownsMutex;
     private AppHost? _host;
@@ -146,7 +153,7 @@ public partial class App : Application
         m.Dispose();
         try
         {
-            using var client = new NamedPipeClientStream(".", InstanceName, PipeDirection.Out);
+            using var client = new NamedPipeClientStream(".", PipeName, PipeDirection.Out, PipeOptions.CurrentUserOnly);
             client.Connect(1500);
             using var w = new StreamWriter(client);
             w.WriteLine(arg);
@@ -161,7 +168,8 @@ public partial class App : Application
         {
             try
             {
-                await using var server = new NamedPipeServerStream(InstanceName, PipeDirection.In, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+                await using var server = new NamedPipeServerStream(PipeName, PipeDirection.In, 1, PipeTransmissionMode.Byte,
+                    PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
                 await server.WaitForConnectionAsync(ct);
                 using var r = new StreamReader(server);
                 var line = (await r.ReadLineAsync(ct))?.Trim();
@@ -174,7 +182,8 @@ public partial class App : Application
                 });
             }
             catch (OperationCanceledException) { return; }
-            catch (IOException) { await Task.Delay(500, ct); }
+            // UnauthorizedAccessException: aynı adda, başkasına ait bir boru var; dinleme sessizce ölmesin
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { await Task.Delay(500, ct); }
         }
     }
 
